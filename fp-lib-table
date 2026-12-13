@@ -1,0 +1,4 @@
+(fp_lib_table
+	(version 7)
+	(lib (name "m-card")(type "KiCad")(uri "${KIPRJMOD}/m-card.pretty")(options "")(descr "m-card footprints"))
+)
