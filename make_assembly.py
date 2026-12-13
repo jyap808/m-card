@@ -4,7 +4,9 @@ reference and value, pin-1 marks, the parts list, an order to solder in and the 
 
   python3 make_assembly.py   # -> docs/assembly.pdf
 """
+import math
 import os
+import subprocess
 
 import pcbnew
 from PIL import Image, ImageDraw, ImageFont
@@ -13,10 +15,31 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DPI = 300
 K = DPI / 25.4
 W, H = round(210 * K), round(297 * K)
-FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+def _plex_mono(match):
+    try:
+        return subprocess.run(["fc-match", "-f", "%{file}", match], check=True,
+                              capture_output=True, text=True).stdout.strip()
+    except Exception:
+        return ""
+
+
+FONT = os.environ.get("IBM_PLEX_MONO") or _plex_mono("IBM Plex Mono")
+BOLD = os.environ.get("IBM_PLEX_MONO_BOLD") or _plex_mono("IBM Plex Mono:bold")
 LEFT, RIGHT, BOT, TOP = 84.5, 114.5, 51.5, 76.7  # as make_board.py
+CORNER_R = 1.0                                   # as make_board.py
 S, OX, OY = 5.0, 30.0, 34.0                      # the drawing's scale, its top-left corner on the page (mm)
+
+
+def outline_points(n=16):
+    """The board's rounded-rectangle outline as (u, v) points, as make_board.py's rounded_outline()."""
+    r = CORNER_R
+    pts = []
+    for cx, cy, a0, a1 in ((LEFT + r, BOT + r, 180, 270), (RIGHT - r, BOT + r, 270, 360),
+                           (RIGHT - r, TOP - r, 0, 90), (LEFT + r, TOP - r, 90, 180)):
+        for i in range(n + 1):
+            a = math.radians(a0 + (a1 - a0) * i / n)
+            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return pts
 
 board = pcbnew.LoadBoard(os.path.join(HERE, "m-card.kicad_pcb"))
 img = Image.new("RGB", (W, H), "white")
@@ -25,7 +48,10 @@ M = pcbnew.ToMM
 
 
 def text(x, y, s, mm=3.0, bold=False, anchor="la", fill="black"):
-    d.text((x * K, y * K), s, fill=fill, font=ImageFont.truetype(BOLD if bold else FONT, round(mm * K)), anchor=anchor)
+    f = ImageFont.truetype(BOLD if bold else FONT, round(mm * K))
+    bb = d.textbbox((x * K, y * K), s, font=f, anchor=anchor)
+    assert bb[0] >= 0 and bb[2] <= W, f"text runs off the page: {s[:50]!r}"   # (IBM Plex Mono is wide; keep lines short)
+    d.text((x * K, y * K), s, fill=fill, font=f, anchor=anchor)
 
 
 def P(u, v):
@@ -38,9 +64,10 @@ def uv(p):
 
 
 text(15, 14, "m-card: assembly (top side, 5:1)", 6, bold=True)
-text(15, 22, "Seen as on the FM-1's back with the cover off: the jacks above the top edge. Pads grey, pin 1 (on J2/J3 the cable's line 1) red.", 3)
+text(15, 22, "Seen from the FM-1's back, cover off: jacks above; pads grey; pin 1 (and the cable's line 1 on J2/J3) red.", 2.6)
 
-d.rectangle([P(LEFT, TOP), P(RIGHT, BOT)], outline="black", width=6)
+pts = [P(u, v) for u, v in outline_points()]
+d.line(pts + pts[:1], fill="black", width=6)
 for fp in board.GetFootprints():
     ref = fp.GetReference()
     fp.BuildCourtyardCaches()
@@ -75,7 +102,7 @@ notes = [
     "J2: cable from J12 in from the top too, its contacts DOWN (bottom-contact socket).",
     "J1: hinged microSD socket, hinge along the bottom edge, its 8 contact tails toward the resistors.",
     "U1: pin 1 (red) top left; the dot on the part goes there. Resistors and capacitors have no polarity.",
-    "Order: J2, J3 (0.5 mm pitch: flux, tack a tab, drag-solder, wick off bridges), then U1, J1, then the 0805s.",
+    "Order: J2, J3 (0.5 mm pitch: flux, tack a tab, drag-solder, wick off bridges), then U1, J1, then the 0603s.",
     "Before the FM-1: no short 3V3 (J2 line 7) to GND (line 1); each J2 line beeps through to the same J3 line.",
 ]
 y = bottom + 10

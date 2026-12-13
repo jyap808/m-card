@@ -31,7 +31,7 @@ import zipfile
 import pcbnew
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-KLIB = "/usr/share/kicad/footprints"
+KLIB = os.environ["KICAD_FOOTPRINTS"]
 MM = pcbnew.FromMM
 PCB, DSN, SES = (os.path.join(HERE, f"m-card.{x}") for x in ("kicad_pcb", "dsn", "ses"))
 
@@ -39,6 +39,19 @@ PCB, DSN, SES = (os.path.join(HERE, f"m-card.{x}") for x in ("kicad_pcb", "dsn",
 # them), right of the 10 V electrolytic (about 2 mm clear on the template)
 LEFT, RIGHT, BOT, TOP = 84.5, 114.5, 51.5, 76.7
 OUTLINE = [(LEFT, BOT), (RIGHT, BOT), (RIGHT, TOP), (LEFT, TOP)]
+CORNER_R = 1.0
+
+
+def rounded_outline(n=16):
+    """The board outline as points: the rectangle with CORNER_R-radius corners, sampled (for the pour and drawings)."""
+    r = CORNER_R
+    pts = []
+    for cx, cy, a0, a1 in ((LEFT + r, BOT + r, 180, 270), (RIGHT - r, BOT + r, 270, 360),
+                           (RIGHT - r, TOP - r, 0, 90), (LEFT + r, TOP - r, 90, 180)):
+        for i in range(n + 1):
+            a = math.radians(a0 + (a1 - a0) * i / n)
+            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return pts
 
 
 def T(u, v):
@@ -115,7 +128,7 @@ def dm3cs(board):
         z.SetIsRuleArea(True)
         z.SetDoNotAllowTracks(True)
         z.SetDoNotAllowVias(True)
-        z.SetDoNotAllowCopperPour(True)
+        (z.SetDoNotAllowZoneFills if hasattr(z, "SetDoNotAllowZoneFills") else z.SetDoNotAllowCopperPour)(True)
         z.SetDoNotAllowPads(False)
         z.SetDoNotAllowFootprints(False)
         z.SetLayer(pcbnew.F_Cu)
@@ -149,6 +162,12 @@ def dm3cs(board):
     s.SetWidth(MM(0.1))
     fp.Add(s)
     fp.MoveAnchorPosition(V(-0.2, -6.95))         # (the origin on the body's centre, as pick-and-place expects)
+    # Hirose's STEP model (fetched by render() into 3d/): its origin sits ~224 x 126 mm from the body, so the
+    # offset recentres its bounding box (13.8 x 14.1 x 1.93 mm) on the footprint origin, bottom on the board
+    m = pcbnew.FP_3DMODEL()
+    m.m_Filename = "${KIPRJMOD}/3d/DM3CS-SF.stp"
+    m.m_Offset.x, m.m_Offset.y, m.m_Offset.z = -224.49, -126.3635, -0.05
+    fp.Add3DModel(m)
     return fp
 
 
@@ -204,25 +223,24 @@ def build():
     # the card: a hinged socket, its hinge end at the bottom, its contacts' tails up toward the small parts (pin 1 at
     # 103.6, pin 8 at 111.3, the locked card's end at 67.65)
     J1 = put(dm3cs(board), "J1", "microSD hinged (Hirose DM3CS-SF)", 106.6, 59.15, 180, "C202111")
-    # the small parts in two rows over the socket: 0805 and SOT-23-5 on hand-solder pads (1.25 mm tall at most), the
-    # lower row clear of the card's end
+    # the small parts in two rows over the socket: 0603 and SOT-23-5, the lower row clear of the card's end
     # (pin 1 up: the 3V3 row along the pull-ups' tops, the series resistors' card side down toward the socket)
-    R = lambda ref, val, u, v, lcsc, rot=270: put(lib("Resistor_SMD", "R_0805_2012Metric_Pad1.20x1.40mm_HandSolder"),
+    R = lambda ref, val, u, v, lcsc, rot=270: put(lib("Resistor_SMD", "R_0603_1608Metric"),
                                                   ref, val, u, v, rot, lcsc)
-    C = lambda ref, val, u, v, lcsc: put(lib("Capacitor_SMD", "C_0805_2012Metric_Pad1.18x1.45mm_HandSolder"),
+    C = lambda ref, val, u, v, lcsc: put(lib("Capacitor_SMD", "C_0603_1608Metric"),
                                          ref, val, u, v, 270, lcsc)     # (the ground pad down, toward the pour)
-    R4 = R("R4", "47k", 96.6, 73.9, "C17713", 90)
-    U1 = put(lib("Package_TO_SOT_SMD", "SOT-23-5_HandSoldering"), "U1", "74LVC1G04", 100.3, 73.9, 0, "C7827")
-    C2 = C("C2", "100nF", 104.0, 73.9, "C49678")
-    R2 = R("R2", "47k", 106.2, 73.9, "C17713")
-    R3 = R("R3", "47k", 111.2, 73.9, "C17713")
-    R7 = R("R7", "47k", 108.7, 73.9, "C17713")
+    R4 = R("R4", "47k", 96.6, 73.9, "C25819", 90)
+    U1 = put(lib("Package_TO_SOT_SMD", "SOT-23-5"), "U1", "74LVC1G04", 100.3, 73.9, 0, "C7827")
+    C2 = C("C2", "100nF", 104.0, 73.9, "C14663")
+    R2 = R("R2", "47k", 106.2, 73.9, "C25819")
+    R3 = R("R3", "47k", 111.2, 73.9, "C25819")
+    R7 = R("R7", "47k", 108.7, 73.9, "C25819")
     # (the series resistors over their pins: DI 3, CLK 5, DAT0 7)
-    C1 = C("C1", "10uF", 102.3, 69.9, "C15850")
-    R6 = R("R6", "470", 104.9, 69.9, "C17710")
-    R5 = R("R5", "470", 107.5, 69.9, "C17710")
-    R1 = R("R1", "150", 110.1, 69.9, "C17471")   # (v1.0 had 220, which held the FM-1 to 8 MHz: 150 reads at 12)
-    R8 = R("R8", "47k", 99.9, 69.9, "C17713")    # (CMD pulled up on the card side, as the SD spec asks)
+    C1 = C("C1", "10uF", 102.3, 69.9, "C96446")
+    R6 = R("R6", "470", 104.9, 69.9, "C23179")
+    R5 = R("R5", "470", 107.5, 69.9, "C23179")
+    R1 = R("R1", "150", 110.1, 69.9, "C22808")   # (v1.0 had 220, which held the FM-1 to 8 MHz: 150 reads at 12)
+    R8 = R("R8", "47k", 99.9, 69.9, "C25819")    # (CMD pulled up on the card side, as the SD spec asks)
 
     LINES = {1: "GND", 2: "MISO", 3: "LCD_CS", 4: "CLK", 5: "MOSI", 6: "LCD_6", 7: "3V3", 8: "LCD_8", 9: "LCD_9",
              10: "GND"}
@@ -242,11 +260,40 @@ def build():
                      (C2, "3V3", "GND")):
         connect(fp, 1, a)
         connect(fp, 2, b)
+    # the FPC sockets' GND pads (the row ends and holding tabs) cannot grow two thermal spokes to the pour
+    # between their 0.5 mm neighbours, so connect them solidly to the zone instead of by thermal relief
+    for fp in (J2, J3):
+        for p in fp.Pads():
+            if p.GetNetname() == "GND":
+                p.SetLocalZoneConnection(pcbnew.ZONE_CONNECTION_FULL)
+    # the J2-J3 bus runs straight pad to pad on F.Cu (the rows are aligned, 13.9 mm apart): pre-route those
+    # ten segments here so the autorouter only has to fan out the taps, instead of wandering off on B.Cu
+    for k in range(1, 11):
+        a = [p for p in J2.Pads() if p.GetNumber() == str(k)][0]
+        b = [p for p in J3.Pads() if p.GetNumber() == str(k)][0]
+        t = pcbnew.PCB_TRACK(board)
+        t.SetStart(a.GetPosition())
+        t.SetEnd(b.GetPosition())
+        t.SetLayer(pcbnew.F_Cu)
+        t.SetWidth(nc.GetTrackWidth())
+        t.SetNet(a.GetNet())
+        board.Add(t)
 
-    for a, b in zip(OUTLINE, OUTLINE[1:] + OUTLINE[:1]):
+    r, k = CORNER_R, CORNER_R / math.sqrt(2)
+    for a, b in (((LEFT + r, BOT), (RIGHT - r, BOT)), ((RIGHT, BOT + r), (RIGHT, TOP - r)),
+                 ((RIGHT - r, TOP), (LEFT + r, TOP)), ((LEFT, TOP - r), (LEFT, BOT + r))):
         s = pcbnew.PCB_SHAPE(board, pcbnew.SHAPE_T_SEGMENT)
         s.SetStart(V(*T(*a)))
         s.SetEnd(V(*T(*b)))
+        s.SetLayer(pcbnew.Edge_Cuts)
+        s.SetWidth(MM(0.1))
+        board.Add(s)
+    for start, mid, end in (((RIGHT - r, BOT), (RIGHT - r + k, BOT + r - k), (RIGHT, BOT + r)),
+                            ((RIGHT, TOP - r), (RIGHT - r + k, TOP - r + k), (RIGHT - r, TOP)),
+                            ((LEFT + r, TOP), (LEFT + r - k, TOP - r + k), (LEFT, TOP - r)),
+                            ((LEFT, BOT + r), (LEFT + r - k, BOT + r - k), (LEFT + r, BOT))):
+        s = pcbnew.PCB_SHAPE(board, pcbnew.SHAPE_T_ARC)
+        s.SetArcGeometry(V(*T(*start)), V(*T(*mid)), V(*T(*end)))
         s.SetLayer(pcbnew.Edge_Cuts)
         s.SetWidth(MM(0.1))
         board.Add(s)
@@ -257,7 +304,7 @@ def build():
         z.SetIsRuleArea(True)
         z.SetDoNotAllowTracks(tracks)
         z.SetDoNotAllowVias(True)
-        z.SetDoNotAllowCopperPour(False)
+        (z.SetDoNotAllowZoneFills if hasattr(z, "SetDoNotAllowZoneFills") else z.SetDoNotAllowCopperPour)(False)
         z.SetDoNotAllowPads(False)
         z.SetDoNotAllowFootprints(False)
         z.SetLayerSet(pcbnew.LSET.AllCuMask(2))
@@ -273,9 +320,10 @@ def build():
                            (RIGHT - 0.35, BOT, RIGHT, TOP)):
         rule_area(*T(u0, v1), *T(u1, v0))
 
-    def label(s, u, v, size=1.0, layer=pcbnew.F_SilkS):
+    def label(s, u, v, size=1.2, layer=pcbnew.F_SilkS):
         t = pcbnew.PCB_TEXT(board)
         t.SetText(s)
+        t.SetFontProp("IBM Plex Mono")
         t.SetPosition(V(*T(u, v)))
         t.SetLayer(layer)
         t.SetTextSize(V(size, size))
@@ -288,13 +336,16 @@ def build():
     label("1", 86.9, 70.6)                      # the cable's line 1 (its printed "1") on each socket
     label("1", 86.9, 56.6)
     label("LCD cable", 90.0, 67.9)
-    label("contacts up", 90.0, 66.3)
+    label("contacts up", 91.6, 66.3)
     label("J12 cable", 90.6, 54.5)
-    label("contacts down", 90.6, 52.9)
-    label("m-card", 98.2, 64.6, 1.4, pcbnew.B_SilkS)          # (u 98.2 keeps the lines clear of the vias at each end)
+    label("contacts down", 92.2, 52.9)
+    label("m-card", 98.2, 64.6, 1.68, pcbnew.B_SilkS)          # (u 98.2 keeps the lines clear of the vias at each end)
     label("for FM-1 and SMK-37", 98.2, 62.6, layer=pcbnew.B_SilkS)
-    label("CC0-1.0", 98.2, 60.7, layer=pcbnew.B_SilkS)
+    label("v1.2", 98.2, 60.7, layer=pcbnew.B_SilkS)
     ds.SetAuxOrigin(V(*T(LEFT, BOT)))
+    tb = board.GetTitleBlock()                # (PCB page settings: title/revision only)
+    tb.SetTitle("m-card")
+    tb.SetRevision("1.2")
     return board
 
 
@@ -315,6 +366,10 @@ def stitch(board, pitch=1.0, spacing=3.0):
               if p.IsOnLayer(layer)]
     copper += [(t, layer) for t in board.GetTracks() for layer in (pcbnew.F_Cu, pcbnew.B_Cu) if t.IsOnLayer(layer)]
     shapes = [(item.GetEffectiveShape(layer), item.GetNetname() == "GND") for item, layer in copper]
+    pad_shapes = [p.GetEffectiveShape(layer) for fp in board.GetFootprints() for p in fp.Pads()
+                  for layer in (pcbnew.F_Cu, pcbnew.B_Cu) if p.IsOnLayer(layer)]
+    vias = [(pcbnew.ToMM(t.GetPosition().x), pcbnew.ToMM(t.GetPosition().y)) for t in board.GetTracks()
+            if isinstance(t, pcbnew.PCB_VIA)]   # (existing signal vias, GND ones included: drilled holes need clearance too)
     placed = []
     u = LEFT + 1.2
     while u < RIGHT - 1.0:
@@ -323,9 +378,11 @@ def stitch(board, pitch=1.0, spacing=3.0):
             x, y = T(u, v)
             pt = V(x, y)
             ok = all(math.hypot(x - a, y - b) >= spacing for a, b in placed)
+            ok = ok and all(math.hypot(x - a, y - b) >= 0.6 for a, b in vias)   # drilled-hole clearance (0.3 hole + 0.25 rule)
             ok = ok and not any(k.Contains(pt) or k.Collide(pt, MM(r)) for k in keep)
             circle = pcbnew.SHAPE_CIRCLE(pt, MM(r))
-            ok = ok and not any(sh.Collide(circle, MM(gap)) for sh, _ in shapes)
+            ok = ok and not any(sh.Collide(circle, MM(gap)) for sh, is_gnd in shapes if not is_gnd)   # (GND copper may touch: the via stitches to it)
+            ok = ok and not any(sh.Collide(circle, MM(gap)) for sh in pad_shapes)   # ...but never in a pad, GND pads included (via-in-pad)
             if ok:
                 via = pcbnew.PCB_VIA(board)
                 via.SetPosition(pt)
@@ -350,10 +407,41 @@ def pour(board):
         z.SetIslandRemovalMode(pcbnew.ISLAND_REMOVAL_MODE_ALWAYS)
         o = z.Outline()
         o.NewOutline()
-        for u, v in OUTLINE:
+        for u, v in rounded_outline():
             o.Append(*(MM(c) for c in T(u, v)))
         board.Add(z)
     pcbnew.ZONE_FILLER(board).Fill(board.Zones())
+
+
+def prune_dangling(board):
+    """Drop GND vias that touch no copper on some layer once the pours are filled (a stitching via can land where
+    the pour clears away on one side, leaving it dangling), then refill. Returns how many were dropped."""
+    dropped = 0
+    for _ in range(3):
+        items = [p for fp in board.GetFootprints() for p in fp.Pads()] + \
+                [t for t in board.GetTracks() if not isinstance(t, pcbnew.PCB_VIA)]
+        copper = [(it, layer) for it in items if it.GetNetname() == "GND"
+                  for layer in (pcbnew.F_Cu, pcbnew.B_Cu) if it.IsOnLayer(layer)]
+        shapes = [(it.GetEffectiveShape(layer), layer) for it, layer in copper]
+        fills = [(z.GetFilledPolysList(layer), layer) for z in board.Zones() if z.GetNetname() == "GND"
+                 for layer in (pcbnew.F_Cu, pcbnew.B_Cu) if z.HasFilledPolysForLayer(layer)]
+        bad = []
+        for t in board.GetTracks():
+            if not isinstance(t, pcbnew.PCB_VIA) or t.GetNetname() != "GND":
+                continue
+            circ = pcbnew.SHAPE_CIRCLE(t.GetPosition(), MM(0.3))
+            for layer in (pcbnew.F_Cu, pcbnew.B_Cu):
+                if not any(sh.Collide(circ, 0) for sh, lay in shapes if lay == layer) and \
+                        not any(f.Collide(circ, 0) for f, lay in fills if lay == layer):
+                    bad.append(t)
+                    break
+        if not bad:
+            break
+        for t in bad:
+            board.Remove(t)
+        dropped += len(bad)
+        pcbnew.ZONE_FILLER(board).Fill(board.Zones())
+    return dropped
 
 
 # what JLC's parts library needs in cpl.csv, seen in its placement preview (mm on the board, degrees): its J2 and J3 have
@@ -371,23 +459,21 @@ def fab():
     d = json.load(open(report))
     board = pcbnew.LoadBoard(PCB)
 
-    def on_trace(v):
-        """A starved thermal is fine on a pad a track of its own net also reaches (GND contacts between others)."""
-        for i in v["items"]:
-            ref, num = i["description"].split(" of ")[-1].split()[0], i["description"].split()[1]
-            fp = board.FindFootprintByReference(ref) if i["description"].startswith("Pad ") else None
-            if fp:
-                pads = [p for p in fp.Pads() if p.GetNumber() == num]
-                return any(t.GetNetCode() == p.GetNetCode() and (p.HitTest(t.GetStart()) or p.HitTest(t.GetEnd()))
-                           for p in pads for t in board.GetTracks())
-        return False
-
-    ignore = {"lib_footprint_issues"}            # (the footprints are generated here or KiCad's: no project library)
-    bad = [v for v in d["violations"] if v["type"] not in ignore and not (v["type"] == "starved_thermal" and on_trace(v))]
+    ignore = {"lib_footprint_issues", "text_thickness"}
+    # (footprints are generated here or KiCad's, so a placed instance must match its library copy: the m-card.pretty
+    # copies extracted from the board for the schematic's links are kept in sync with them — note a footprint zone's
+    # polygon is stored in board coordinates on the PCB but in footprint-local coordinates in the library. IBM Plex
+    # Mono's thin strokes always trip text_thickness at silk sizes, but 0.15 mm lines print fine)
+    bad = [v for v in d["violations"] if v["type"] not in ignore]
     bad += d.get("unconnected_items", [])
     for v in bad:
         print("DRC:", v.get("type", "unconnected"), v.get("description", ""), [i["description"] for i in v["items"]])
     assert not bad, f"{len(bad)} DRC problems"
+    pad_shapes = [p.GetEffectiveShape(layer) for fp in board.GetFootprints() for p in fp.Pads()
+                  for layer in (pcbnew.F_Cu, pcbnew.B_Cu) if p.IsOnLayer(layer)]
+    in_pad = [t for t in board.GetTracks() if isinstance(t, pcbnew.PCB_VIA)
+              and any(s.Collide(pcbnew.SHAPE_CIRCLE(t.GetPosition(), t.GetWidth(pcbnew.F_Cu) // 2)) for s in pad_shapes)]
+    assert not in_pad, f"{len(in_pad)} vias in pads"
     gerb = os.path.join(out, "gerbers")
     os.makedirs(gerb, exist_ok=True)
     # (one origin for everything: the board's bottom-left corner, the auxiliary origin, as the placement file uses)
@@ -420,16 +506,29 @@ def fab():
 
 
 def render():
-    """docs/render-top.png and -bottom.png, with KiCad's 3D models for the stock parts fetched into 3d/ (the generated
-    connectors have none)."""
+    """docs/render-top.png and -bottom.png, with 3D models fetched into 3d/: KiCad's for the stock parts, Hirose's
+    STEP for the microSD socket (the generated FPC sockets have none)."""
     models = os.path.join(HERE, "3d")
-    for m in ("Resistor_SMD/R_0805_2012Metric", "Capacitor_SMD/C_0805_2012Metric", "Package_TO_SOT_SMD/SOT-23-5"):
+    for m in ("Resistor_SMD/R_0603_1608Metric", "Capacitor_SMD/C_0603_1608Metric", "Package_TO_SOT_SMD/SOT-23-5"):
         group, name = m.split("/")
         path = os.path.join(models, f"{group}.3dshapes", f"{name}.step")
         if not os.path.exists(path):
             os.makedirs(os.path.dirname(path), exist_ok=True)
             url = f"https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/master/{group}.3dshapes/{name}.step"
             subprocess.run(["curl", "-sSfL", "-o", path, url], check=True)
+    # Hirose's download needs a browser UA, the product page as referer and the cookies it sets (a plain curl gets a 403)
+    dm3cs = os.path.join(models, "DM3CS-SF.stp")
+    if not os.path.exists(dm3cs):
+        os.makedirs(models, exist_ok=True)
+        page = "https://www.hirose.com/en/product/p/CL0609-0032-3-00"
+        ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"
+        jar = os.path.join(models, ".hirose-cookies")
+        subprocess.run(["curl", "-s", "-c", jar, "-A", ua, page], check=True, capture_output=True)
+        url = page + "/documents?path=%2Fapi%2Fv1%2Fproducts%2FCL0609-0032-3-00%2Fdocuments%2Fmodel_3d_step%2Fcontent"
+        subprocess.run(["curl", "-sSfL", "-b", jar, "-e", page, "-A", ua, "-o", dm3cs + ".zip", url], check=True)
+        subprocess.run(["unzip", "-o", "-q", dm3cs + ".zip", "DM3CS-SF.stp", "-d", models], check=True)
+        os.remove(dm3cs + ".zip")
+        os.remove(jar)
     env = dict(os.environ, KICAD9_3DMODEL_DIR=models)
     for side in ("top", "bottom"):
         subprocess.run(["kicad-cli", "pcb", "render", "--side", side, "--width", "1400", "--height", "1100", "--quality",
@@ -449,6 +548,7 @@ elif sys.argv[1:] == ["finish"]:
     assert pcbnew.ImportSpecctraSES(b, SES), "SES import failed"
     n = stitch(b)
     pour(b)
+    n -= prune_dangling(b)
     b.Save(PCB)
     print("saved", PCB, f"({n} stitching vias)")
 elif sys.argv[1:] == ["fab"]:

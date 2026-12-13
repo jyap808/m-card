@@ -4,7 +4,9 @@ plain spare, the board among the FM-1's parts as the photo puts them (not to cut
 
   python3 make_template.py   # -> docs/template-1to1.pdf
 """
+import math
 import os
+import subprocess
 
 import pcbnew
 from PIL import Image, ImageDraw, ImageFont
@@ -13,9 +15,30 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DPI = 600
 K = DPI / 25.4                                   # px per mm
 W, H = round(210 * K), round(297 * K)
-FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+def _plex_mono(match):
+    try:
+        return subprocess.run(["fc-match", "-f", "%{file}", match], check=True,
+                              capture_output=True, text=True).stdout.strip()
+    except Exception:
+        return ""
+
+
+FONT = os.environ.get("IBM_PLEX_MONO") or _plex_mono("IBM Plex Mono")
+BOLD = os.environ.get("IBM_PLEX_MONO_BOLD") or _plex_mono("IBM Plex Mono:bold")
 LEFT, RIGHT, BOT, TOP = 84.5, 114.5, 51.5, 76.7  # as make_board.py
+CORNER_R = 1.0                                   # as make_board.py
+
+
+def outline_points(n=16):
+    """The board's rounded-rectangle outline as (u, v) points, as make_board.py's rounded_outline()."""
+    r = CORNER_R
+    pts = []
+    for cx, cy, a0, a1 in ((LEFT + r, BOT + r, 180, 270), (RIGHT - r, BOT + r, 270, 360),
+                           (RIGHT - r, TOP - r, 0, 90), (LEFT + r, TOP - r, 90, 180)):
+        for i in range(n + 1):
+            a = math.radians(a0 + (a1 - a0) * i / n)
+            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return pts
 
 # the FM-1's parts round the board, from the photo (+-1 mm; MEASUREMENTS.md's frame)
 FM1 = [("left jack", 80.6, 87.6, 77.5, 92.0), ("right jack", 93.2, 100.1, 77.5, 92.0), ("USB", 104.5, 114.0, 84.0, 92.0),
@@ -62,7 +85,8 @@ def drawing(ox, oy, parts=True, context=False):
         d.rectangle([P(101.3, 67.65), P(112.3, 56.65)], outline=0, width=2)
         text(ox + 106.8 - LEFT, oy + TOP - 61.5, "card", 1.4, anchor="mm")
         d.line([P(90, TOP), P(90, TOP - 2.0)], fill=0, width=4)
-    d.rectangle([P(LEFT, TOP), P(RIGHT, BOT)], outline=0, width=6)   # the cut line (0.25 mm, cut on its middle)
+    pts = [P(u, v) for u, v in outline_points()]
+    d.line(pts + pts[:1], fill=0, width=6)   # the cut line (0.25 mm, cut on its middle)
 
 
 text(15, 14, "m-card: 1:1 template", 6, bold=True)

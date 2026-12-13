@@ -4,6 +4,15 @@ A small add-on board (30 × 25.2 mm) that gives the **M-VAVE FM-1 or SMK-37** a 
 needed.** The board sits under the audio jacks and plugs in between the FM-1's LCD and its main board, so the card
 shares the LCD's SPI bus.
 
+**Changes from upstream v1.1 in this v1.2:**
+
+- 0603 resistors and capacitors instead of 0805, on KiCad's standard footprints for the 0603s and
+  the SOT-23-5.
+- Rounded board corners (1 mm radius).
+- Larger silkscreen text in IBM Plex Mono, including the "m-card" lettering on the back.
+- The FPC sockets' ground pads connect solidly to the GND pour instead of by thermal relief.
+- Toolchain updated from KiCad 9 + Freerouting 1.9 to KiCad 10 + the `freerouting` command.
+
 | Top | Bottom |
 |---|---|
 | ![top](docs/render-top.png) | ![bottom](docs/render-bottom.png) |
@@ -21,7 +30,11 @@ spacing, 0.3 mm holes), so the default settings work. Two are worth a look:
 | Setting | Choice | Notes |
 |---|---|---|
 | Layers | 2 | |
-| Surface finish | HASL (lead-free or with lead) | The cheap default, and the easiest to hand-solder. ENIG has flatter pads, but it's optional and often costs several times more. OSP is fine if you'll solder the boards soon, since it doesn't keep well. |
+| Surface finish | HASL (lead-free or with lead) | JLCPCB's default is now OSP, so change it to HASL: OSP doesn't keep well (fine only if you solder the boards soon after they arrive). |
+
+If you want a stencil for soldering paste, order it at the same time with these settings: **custom size 40 × 40 mm,
+top side only**. (That's the board's 30 × 25.2 mm plus 10 mm on each dimension, rounded up to the nearest
+centimetre.)
 
 ### 2. Buy the parts
 
@@ -34,11 +47,11 @@ small resistors and capacitors are handy.
 | 1 | J2 | XUNPU FPC-05F-10PH20, 10-pin 0.5 mm FPC socket, **bottom** contact | C2856798 |
 | 1 | J3 | XUNPU FPC-0.5AS-10PWBH20, 10-pin 0.5 mm FPC socket, **top** contact | C3446068 |
 | 1 | U1 | 74LVC1G04 inverter, SOT-23-5 (TI SN74LVC1G04DBVR) | C7827 |
-| 5 | R2, R3, R4, R7, R8 | 47 kΩ, 0805 | C17713 |
-| 2 | R5, R6 | 470 Ω, 0805 | C17710 |
-| 1 | R1 | 150 Ω, 0805 | C17471 |
-| 1 | C1 | 10 µF, 0805 | C15850 |
-| 1 | C2 | 100 nF, 0805 | C49678 |
+| 5 | R2, R3, R4, R7, R8 | 47 kΩ, 0603 | C25819 |
+| 2 | R5, R6 | 470 Ω, 0603 | C23179 |
+| 1 | R1 | 150 Ω, 0603 | C22808 |
+| 1 | C1 | 10 µF, 0603 | C96446 |
+| 1 | C2 | 100 nF, 0603 | C14663 |
 | 1 | | 10-pin, 0.5 mm pitch FFC cable, about 80 mm, contacts on the same side at both ends ("type A") | |
 | | | Thin double-sided tape | |
 
@@ -52,7 +65,6 @@ planned with: please report back if they don't work.
 Print [`docs/assembly.pdf`](docs/assembly.pdf). It shows every part's position and value at 5:1, which way round
 the parts go, and a good order to solder them in.
 
-- Every part is hand-solderable with a fine-tip iron. The 0805 and SOT-23-5 parts use extra-long pads.
 - The two FPC sockets (J2, J3) are the fiddly part, at 0.5 mm pitch. Use plenty of flux, tack one tab, drag-solder the
   row, and wick off any bridges.
 - **Before you install it:** check with a multimeter that 3.3 V (J2 line 7) is not shorted to GND (line 1), and that
@@ -107,12 +119,12 @@ units). Don't go much lower: R1 also limits the current if the card and the FM-1
 
 ## Changing the design
 
-The board is generated from Python, so there are no hand-drawn parts. You need KiCad 9 (its `pcbnew` Python module
-and `kicad-cli`). Routing uses [Freerouting](https://github.com/freerouting/freerouting) 1.9.
+The board is generated from Python, so there are no hand-drawn parts. You need KiCad 10 (its `pcbnew` Python module
+and `kicad-cli`). Routing uses [Freerouting](https://github.com/freerouting/freerouting) 2.5.
 
 ```sh
 python3 make_board.py place       # parts, nets, outline -> m-card.kicad_pcb and m-card.dsn
-xvfb-run -a java -jar freerouting.jar -de m-card.dsn -do m-card.ses -mp 100   # autoroute
+freerouting -de m-card.dsn -do m-card.ses -mp 100   # autoroute
 python3 make_board.py finish      # import the routes, add ground stitching vias and pours
 python3 make_board.py fab         # design-rule check, then fab/: Gerber zip, bom.csv, cpl.csv
 python3 make_board.py render      # docs/render-*.png (fetches KiCad's 3D models into 3d/)
